@@ -1,0 +1,17 @@
+# Nunca subir credenciales ni datos de conexión
+*.ovpn
+.env
+loot/
+
+# Capturas de tráfico y temporales
+*.pcap
+*.pcapng
+*~
+.DS_Store
+
+# Documentos fuente de LibreOffice (se publica el Markdown)
+*.odt
+.~lock.*#
+
+# Generado por MkDocs
+site/
