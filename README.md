@@ -16,18 +16,13 @@ Cada write-up vive en su propia carpeta, organizado por plataforma:
 
 Cada write-up incluye una cabecera con metadatos (plataforma, SO, dificultad, técnicas y CVEs) para poder filtrar y buscar por ellos.
 
-## Índice
+## Web
 
-| Máquina | Plataforma | SO | Dificultad | Técnicas | CVEs |
-|---|---|---|---|---|---|
-| _Próximamente_ | | | | | |
+La web, con tabla filtrable por plataforma, SO y dificultad y buscador por técnica o CVE, está en **https://guanaco1710.github.io/writeups/**. Se genera automáticamente a partir de este repo en cada push (ver `build.py` y `.github/workflows/deploy.yml`).
 
 ## Plataformas
 
 - [HackMyVM](HackMyVM/)
-- [HackTheBox](HackTheBox/)
-- [TryHackMe](TryHackMe/)
-- [VulnHub](VulnHub/)
 
 ## Aviso sobre spoilers y normas
 

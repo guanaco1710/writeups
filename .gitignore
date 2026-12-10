@@ -13,5 +13,9 @@ loot/
 *.odt
 .~lock.*#
 
-# Generado por MkDocs
+# Generado por build.py
+docs/
 site/
+
+# Entorno virtual de Python
+.venv/
