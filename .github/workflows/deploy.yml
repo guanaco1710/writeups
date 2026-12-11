@@ -4,6 +4,10 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    # Una vez al día (21:00 UTC; HTB retira los sábados a las 19:00 UTC): build.py consulta la API
+    # de HTB y publica los write-ups cuyas máquinas ya estén retiradas.
+    - cron: "0 21 * * *"
 
 permissions:
   contents: read
@@ -28,6 +32,8 @@ jobs:
       - run: pip install -r requirements.txt
 
       - name: Construir la web
+        env:
+          HTB_TOKEN: ${{ secrets.HTB_TOKEN }}
         run: python build.py
 
       - uses: actions/upload-pages-artifact@v3

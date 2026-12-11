@@ -120,3 +120,14 @@
   background: var(--md-accent-fg-color);
   color: var(--md-accent-bg-color);
 }
+
+.wu-countdown {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--md-accent-fg-color);
+}
+
+.wu-soon {
+  font-size: 1.4rem;
+  font-weight: 700;
+}

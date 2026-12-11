@@ -19,3 +19,6 @@ site/
 
 # Entorno virtual de Python
 .venv/
+
+# Write-ups de máquinas activas: el texto real no se sube hasta que se retire la máquina
+wip/

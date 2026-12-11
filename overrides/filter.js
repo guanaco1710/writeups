@@ -159,3 +159,28 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
   else init();
 })();
+
+/* Cuenta atrás de las máquinas activas: <span class="wu-countdown" data-until="ISO">. */
+(function () {
+  "use strict";
+  function init() {
+    var els = document.querySelectorAll(".wu-countdown");
+    if (!els.length) return;
+    function tick() {
+      var now = Date.now();
+      Array.prototype.forEach.call(els, function (el) {
+        var ms = Date.parse(el.dataset.until) - now;
+        if (isNaN(ms)) return;
+        if (ms <= 0) { el.textContent = el.dataset.approx ? "Próximamente" : "Disponible en breve"; return; }
+        var s = Math.floor(ms / 1000);
+        var d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600),
+            m = Math.floor(s % 3600 / 60), sec = s % 60;
+        el.textContent = (el.dataset.approx ? "Próximamente · ~" : "Próximamente · ") + d + "d " + h + "h " + m + "m " + sec + "s";
+      });
+    }
+    tick();
+    setInterval(tick, 1000);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+  else init();
+})();

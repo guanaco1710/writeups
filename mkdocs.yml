@@ -1,8 +1,7 @@
 site_name: Write-ups
 site_description: Write-ups de HackMyVM, HackTheBox, TryHackMe y más
 site_url: https://guanaco1710.github.io/writeups/
-repo_url: https://github.com/guanaco1710/writeups
-repo_name: guanaco1710/writeups
+# Sin repo_url: el repo es privado y el enlace daría 404 a los visitantes.
 
 # ./docs lo genera build.py a partir de las carpetas de plataforma; no se edita a mano.
 docs_dir: docs

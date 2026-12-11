@@ -9,6 +9,9 @@ Qué hace:
   1. Busca todos los README.md con front matter (title + platform).
   2. Salta los que tengan `draft: true`.
   3. Copia cada write-up a ./docs (sin meta.md ni .odt) y limpia el HTML sobrante de pandoc.
+     Si el front matter tiene `retire:` en el futuro (máquina activa de HTB), NO se publica el
+     contenido: solo una página "Próximamente" con cuenta atrás. El workflow se relanza cada pocas
+     horas, así que al pasar la fecha el write-up completo aparece solo.
   4. Genera la portada (tabla filtrable), y la página de técnicas.
   5. Ejecuta mkdocs.
 
@@ -17,17 +20,22 @@ Las carpetas del repo no se tocan: ./docs y ./site se regeneran siempre y están
 from __future__ import annotations
 
 import html
+import json
+import os
 import re
 import shutil
 import subprocess
 import sys
+import urllib.parse
+import urllib.request
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
 import yaml
 
 ROOT = Path(__file__).resolve().parent
 DOCS = ROOT / "docs"
-SKIP_DIRS = {".git", ".github", "docs", "site", "node_modules", "venv", ".venv", "_template", "overrides"}
+SKIP_DIRS = {".git", ".github", "docs", "site", "node_modules", "venv", ".venv", "_template", "overrides", "wip"}
 SKIP_FILES = {"meta.md"}
 SKIP_SUFFIXES = {".odt"}
 FRONT_MATTER = re.compile(r"\A---\s*\n(.*?)\n---\s*\n", re.DOTALL)
@@ -47,6 +55,91 @@ def parse_front_matter(path: Path) -> tuple[dict, str] | None:
     if not isinstance(meta, dict) or "title" not in meta or "platform" not in meta:
         return None
     return meta, text
+
+
+def parse_retire(value) -> datetime | None:
+    """`retire:` admite fecha (2026-12-20 -> fin de ese día UTC) o datetime ISO (2026-12-20T19:00:00Z)."""
+    if value in (None, ""):
+        return None
+    if isinstance(value, datetime):
+        dt = value
+    elif isinstance(value, date):
+        dt = datetime.combine(value, time(23, 59, 59))
+    else:
+        try:
+            dt = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+        except ValueError:
+            print(f"  ! retire inválido: {value!r}")
+            return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+# El token se lee una sola vez y se saca del entorno: así no lo heredan mkdocs ni sus plugins.
+_HTB_TOKEN = os.environ.pop("HTB_TOKEN", "").strip()
+_HTB_HOST = "https://labs.hackthebox.com/api/v4/"
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """urllib reenvía las cabeceras (incluido Authorization) al seguir una redirección, incluso a otro
+    dominio. Se prohíben las redirecciones para que el token solo viaje a labs.hackthebox.com."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def htb_get(path: str) -> dict | None:
+    """GET autenticado a la API de HTB. Nunca imprime ni propaga el token ni los mensajes de error
+    (solo el tipo de excepción). Devuelve None ante cualquier fallo."""
+    if not _HTB_TOKEN:
+        return None
+    req = urllib.request.Request(
+        _HTB_HOST + path,
+        headers={"Authorization": f"Bearer {_HTB_TOKEN}", "Accept": "application/json", "User-Agent": "Mozilla/5.0"},
+    )
+    try:
+        with urllib.request.build_opener(_NoRedirect).open(req, timeout=20) as r:
+            return json.load(r)
+    except Exception as exc:  # noqa: BLE001
+        print(f"  ! API de HTB falló ({exc.__class__.__name__})")
+        return None
+
+
+def htb_retired(name: str) -> bool:
+    """¿Está retirada esta máquina de HackTheBox? Falla cerrado: ante cualquier duda (sin token,
+    error de red, token caducado, respuesta rara) devuelve False => se trata como activa y se bloquea."""
+    data = htb_get(f"machine/profile/{urllib.parse.quote(name, safe='')}")
+    try:
+        info = data["info"]  # type: ignore[index]
+        return info.get("retired") is True and str(info.get("name", "")).lower() == name.lower()
+    except (TypeError, KeyError, AttributeError):
+        print(f"  ! sin respuesta válida de HTB para {name}: se trata como activa")
+        return False
+
+
+_HTB_ACTIVE: dict[str, int] | None = None
+
+
+def htb_active_rank(name: str) -> int | None:
+    """Puesto (1 = la más antigua) de la máquina entre las activas de HTB, o None si no se puede saber."""
+    global _HTB_ACTIVE
+    if _HTB_ACTIVE is None:
+        _HTB_ACTIVE = {}
+        data = htb_get("machine/paginated?per_page=100")
+        try:
+            active = sorted((m["release"], m["name"]) for m in data["data"] if not m.get("retired") and m.get("release"))  # type: ignore[index]
+            _HTB_ACTIVE = {n.lower(): i for i, (_, n) in enumerate(active, 1)}
+        except (TypeError, KeyError, AttributeError):
+            pass
+    return _HTB_ACTIVE.get(name.lower())
+
+
+def estimate_retire(rank: int) -> datetime:
+    """HTB lanza una máquina cada sábado 19:00 UTC y retira la más antigua: puesto k => k-ésimo próximo sábado."""
+    now = datetime.now(timezone.utc)
+    sat = (now + timedelta(days=(5 - now.weekday()) % 7)).replace(hour=19, minute=0, second=0, microsecond=0)
+    if sat <= now:
+        sat += timedelta(days=7)
+    return sat + timedelta(weeks=rank - 1)
 
 
 def as_list(value) -> list[str]:
@@ -70,8 +163,22 @@ def find_writeups() -> list[dict]:
         if meta.get("draft") is True:
             print(f"  - borrador omitido: {rel.parent}")
             continue
+        retire = parse_retire(meta.get("retire"))
+        approx = False
+        if retire is not None:  # fecha manual: manda sobre la API
+            locked = retire > datetime.now(timezone.utc)
+        elif str(meta["platform"]).lower() == "hackthebox":
+            locked = not htb_retired(str(meta["title"]))
+            rank = htb_active_rank(str(meta["title"])) if locked else None
+            if rank:  # solo para la cuenta atrás; publicar lo decide siempre `retired`
+                retire, approx = estimate_retire(rank), True
+        else:
+            locked = False
         found.append(
             {
+                "retire": retire,
+                "approx": approx,
+                "locked": locked,
                 "dir": readme.parent,
                 "rel": rel.parent,  # p. ej. HackMyVM/teacher
                 "top": rel.parts[0],  # carpeta de plataforma
@@ -80,15 +187,40 @@ def find_writeups() -> list[dict]:
                 "os": str(meta.get("os", "")),
                 "difficulty": str(meta.get("difficulty", "")),
                 "date": str(meta.get("date", "")),
-                "tags": as_list(meta.get("tags")),
-                "cves": [c.upper() for c in as_list(meta.get("cves"))],
+                "tags": [] if locked else as_list(meta.get("tags")),
+                "cves": [] if locked else [c.upper() for c in as_list(meta.get("cves"))],
                 "text": text,
             }
         )
     return found
 
 
+def countdown_html(w: dict) -> str:
+    if w["retire"] is None:  # bloqueada por la API: sin fecha conocida, sin cuenta atrás
+        return "Próximamente"
+    until = w["retire"].astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    approx = ' data-approx="1"' if w["approx"] else ""
+    return f'<span class="wu-countdown" data-until="{until}"{approx}>Próximamente</span>'
+
+
+def write_placeholder(w: dict) -> None:
+    """Máquina activa: solo metadatos públicos, sin texto, capturas ni etiquetas (nada que haga spoiler)."""
+    dest = DOCS / w["rel"]
+    dest.mkdir(parents=True, exist_ok=True)
+    body = (
+        f"---\ntitle: {w['title']}\nhide:\n  - toc\n---\n\n"
+        f"# {w['title']}\n\n"
+        f"**{w['platform']}** · {w['os']} · {w['difficulty']}\n\n"
+        "Esta máquina sigue activa, así que el write-up se publicará cuando se retire.\n\n"
+        f'<p class="wu-soon">{countdown_html(w)}</p>\n'
+    )
+    (dest / "index.md").write_text(body, encoding="utf-8")
+
+
 def copy_writeup(w: dict) -> None:
+    if w["locked"]:
+        write_placeholder(w)
+        return
     dest = DOCS / w["rel"]
     dest.mkdir(parents=True, exist_ok=True)
     for item in w["dir"].iterdir():
@@ -111,6 +243,14 @@ def esc(value: str) -> str:
     return html.escape(value, quote=True)
 
 
+def sort_date(w: dict) -> str:
+    return (w["retire"].strftime("%Y-%m-%d") if w["retire"] else "9999") if w["locked"] else w["date"]
+
+
+def date_cell(w: dict) -> str:
+    return countdown_html(w) if w["locked"] else esc(w["date"])
+
+
 def table_html(writeups: list[dict]) -> str:
     """Tabla HTML filtrable; los filtros los construye overrides/filter.js a partir de estos datos."""
     head = ["Máquina", "Plataforma", "SO", "Dificultad", "Técnicas", "CVEs", "Fecha"]
@@ -129,7 +269,7 @@ def table_html(writeups: list[dict]) -> str:
             f'<td>{esc(w["platform"])}</td><td>{esc(w["os"])}</td>'
             f'<td data-sort="{rank}">{esc(w["difficulty"])}</td>'
             f"<td>{chips}</td><td>{esc(', '.join(w['cves']))}</td>"
-            f'<td data-sort="{esc(w["date"])}">{esc(w["date"])}</td></tr>'
+            f'<td data-sort="{esc(sort_date(w))}">{date_cell(w)}</td></tr>'
         )
     out += ["</tbody>", "</table>", "</div>"]
     return "\n".join(out)
@@ -175,17 +315,32 @@ def assemble() -> int:
     writeups = find_writeups()
     for w in writeups:
         copy_writeup(w)
-        print(f"  + {w['rel']}")
+        print(f"  + {w['rel']}" + (f"  (próximamente, retira {w['retire']:%Y-%m-%d %H:%M} UTC)" if w["locked"] and w["retire"] else "  (próximamente)" if w["locked"] else ""))
     write_home(writeups)
     write_tags_page()
     print(f"{len(writeups)} write-up(s) listos en ./docs")
     return len(writeups)
 
 
+def assert_no_token_in(path: Path) -> None:
+    """Red de seguridad: si el token apareciera en algo que se va a publicar, el build falla."""
+    if not _HTB_TOKEN or not path.exists():
+        return
+    needle = _HTB_TOKEN.encode()
+    for f in path.rglob("*"):
+        if f.is_file() and needle in f.read_bytes():
+            sys.exit(f"ERROR: el token de HTB aparece en {f.relative_to(ROOT)}; no se publica nada.")
+
+
 def main() -> None:
     assemble()
-    cmd = ["mkdocs", "serve"] if sys.argv[1:] == ["serve"] else ["mkdocs", "build", "--strict"]
-    sys.exit(subprocess.call(cmd, cwd=ROOT))
+    assert_no_token_in(DOCS)
+    serve = sys.argv[1:] == ["serve"]
+    cmd = ["mkdocs", "serve"] if serve else ["mkdocs", "build", "--strict"]
+    code = subprocess.call(cmd, cwd=ROOT)  # hereda el entorno ya sin HTB_TOKEN
+    if code == 0 and not serve:
+        assert_no_token_in(ROOT / "site")
+    sys.exit(code)
 
 
 if __name__ == "__main__":
