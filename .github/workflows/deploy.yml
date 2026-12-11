@@ -31,9 +31,21 @@ jobs:
 
       - run: pip install -r requirements.txt
 
+      # age fijado a la misma versión que se usa en local (las claves age1pq necesitan >= 1.3;
+      # el paquete de apt de ubuntu-latest es más antiguo). Se verifica el hash antes de instalar.
+      - name: Instalar age 1.4.0 (descifra los write-ups sellados)
+        run: |
+          curl -fsSL -o age.tgz https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz
+          echo "63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd  age.tgz" | sha256sum -c -
+          tar xzf age.tgz
+          sudo install -m 0755 age/age age/age-plugin-* /usr/local/bin/
+          rm -rf age age.tgz
+          age --version
+
       - name: Construir la web
         env:
           HTB_TOKEN: ${{ secrets.HTB_TOKEN }}
+          AGE_KEY: ${{ secrets.AGE_KEY }}
         run: python build.py
 
       - uses: actions/upload-pages-artifact@v3

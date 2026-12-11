@@ -20,13 +20,17 @@ Las carpetas del repo no se tocan: ./docs y ./site se regeneran siempre y están
 """
 from __future__ import annotations
 
+import atexit
 import html
+import io
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tarfile
+import tempfile
 import urllib.parse
 import urllib.request
 from datetime import date, datetime, time, timedelta, timezone
@@ -143,6 +147,32 @@ def estimate_retire(rank: int) -> datetime:
     return sat + timedelta(weeks=rank - 1)
 
 
+SEALED = "writeup.tar.gz.age"  # write-up cifrado con age (README.md + assets/), junto a meta.md
+# La clave privada de age se lee una vez y se saca del entorno (como el token de HTB).
+_AGE_KEY = os.environ.pop("AGE_KEY", "").strip()
+_TMP_DIRS: list[Path] = []
+atexit.register(lambda: [shutil.rmtree(d, ignore_errors=True) for d in _TMP_DIRS])
+
+
+def unseal(path: Path) -> Path | None:
+    """Descifra writeup.tar.gz.age en un directorio temporal. Falla cerrado: None ante cualquier problema."""
+    if not _AGE_KEY:
+        print(f"  ! AGE_KEY no definido: {path.parent.name} se queda en 'Próximamente'")
+        return None
+    try:
+        out = subprocess.run(
+            ["age", "-d", "-i", "-", str(path)], input=_AGE_KEY.encode(), capture_output=True, timeout=60, check=True
+        ).stdout
+        dest = Path(tempfile.mkdtemp(prefix="wu-"))
+        _TMP_DIRS.append(dest)
+        with tarfile.open(fileobj=io.BytesIO(out), mode="r:gz") as tar:
+            tar.extractall(dest, filter="data")
+        return dest if (dest / "README.md").is_file() else None
+    except Exception as exc:  # noqa: BLE001  (no se imprime stderr de age por prudencia)
+        print(f"  ! no se pudo descifrar {path.parent.name} ({exc.__class__.__name__})")
+        return None
+
+
 def as_list(value) -> list[str]:
     if value is None:
         return []
@@ -158,6 +188,7 @@ def find_writeups() -> list[dict]:
     sources += [m for m in ROOT.rglob("meta.md") if not (m.parent / "README.md").exists()]
     for readme in sorted(sources):
         meta_only = readme.name == "meta.md"
+        sealed = meta_only and (readme.parent / SEALED).is_file()
         rel = readme.relative_to(ROOT)
         if len(rel.parts) < 2 or any(p in SKIP_DIRS or p.startswith(".") for p in rel.parts[:-1]):
             continue
@@ -170,7 +201,7 @@ def find_writeups() -> list[dict]:
             continue
         retire = parse_retire(meta.get("retire"))
         approx = False
-        if meta_only:  # sin contenido que publicar: siempre "Próximamente"
+        if meta_only and not sealed:  # sin contenido que publicar: siempre "Próximamente"
             locked = True
             if retire is None and str(meta["platform"]).lower() == "hackthebox":
                 rank = htb_active_rank(str(meta["title"]))
@@ -185,12 +216,20 @@ def find_writeups() -> list[dict]:
                 retire, approx = estimate_retire(rank), True
         else:
             locked = False
+        src_dir = readme.parent
+        if sealed and not locked:  # retirada: se descifra aquí, en memoria/tmp, nunca dentro del repo
+            opened = unseal(readme.parent / SEALED)
+            if opened is None:
+                locked = True
+            else:
+                src_dir = opened
+                text = text.rstrip("\n") + "\n" + (opened / "README.md").read_text(encoding="utf-8")
         found.append(
             {
                 "retire": retire,
                 "approx": approx,
                 "locked": locked,
-                "dir": readme.parent,
+                "dir": src_dir,
                 "rel": rel.parent,  # p. ej. HackMyVM/teacher
                 "top": rel.parts[0],  # carpeta de plataforma
                 "title": str(meta["title"]),
@@ -200,7 +239,7 @@ def find_writeups() -> list[dict]:
                 "date": str(meta.get("date", "")),
                 "tags": [] if locked else as_list(meta.get("tags")),
                 "cves": [] if locked else [c.upper() for c in as_list(meta.get("cves"))],
-                "text": "" if meta_only else text,
+                "text": "" if (meta_only and (not sealed or locked)) else text,
             }
         )
     return found
@@ -334,13 +373,16 @@ def assemble() -> int:
 
 
 def assert_no_token_in(path: Path) -> None:
-    """Red de seguridad: si el token apareciera en algo que se va a publicar, el build falla."""
-    if not _HTB_TOKEN or not path.exists():
+    """Red de seguridad: si un secreto apareciera en algo que se va a publicar, el build falla."""
+    needles = [_HTB_TOKEN] + [ln.strip() for ln in _AGE_KEY.splitlines() if ln.strip().startswith("AGE-SECRET-KEY")]
+    needles = [n.encode() for n in needles if n]
+    if not needles or not path.exists():
         return
-    needle = _HTB_TOKEN.encode()
     for f in path.rglob("*"):
-        if f.is_file() and needle in f.read_bytes():
-            sys.exit(f"ERROR: el token de HTB aparece en {f.relative_to(ROOT)}; no se publica nada.")
+        if f.is_file():
+            data = f.read_bytes()
+            if any(n in data for n in needles):
+                sys.exit(f"ERROR: un secreto aparece en {f.relative_to(ROOT)}; no se publica nada.")
 
 
 def main() -> None:

@@ -31,7 +31,11 @@ Si el front matter lleva `retire: 2026-12-20T19:00:00Z` (ISO; solo fecha = fin d
 
 ### Máquinas activas mientras el repo sea público
 
-Para una máquina activa se sube solo `HackTheBox/<Máquina>/meta.md` (front matter, sin cuerpo; `tags`/`cves` se ocultan igualmente en la web). El `.odt` queda ignorado y no se ejecuta `scriptpandoc.sh` hasta que se retire. Una carpeta con `meta.md` y sin `README.md` se publica siempre como "Próximamente". Al retirarse: ejecutar `scriptpandoc.sh` (crea `README.md` y `assets/`), commit y push. Si el repo pasa a privado se puede subir el README directamente: `build.py` oculta el contenido hasta que la máquina esté retirada. (`wip/` también está ignorada por git y por `build.py`, por si se quiere trabajar fuera del árbol.)
+Dos formas de subir una máquina activa a `HackTheBox/<Máquina>/`:
+- **Solo `meta.md`** (sin `README.md`): se publica siempre como "Próximamente". Al retirarse, `scriptpandoc.sh` + commit + push a mano.
+- **Sellada** (`meta.md` + `writeup.tar.gz.age`): `sellar.sh <fichero.odt>` (desde la carpeta de la máquina) ejecuta pandoc en un tmp y cifra `README.md` + `assets/` con la clave pública de `age_recipient.txt`. El `.odt` queda local (ignorado). Cuando `retired` es true (o `retire:` pasó), `build.py` descifra en un tmp con `AGE_KEY` (secret, se saca de `os.environ` igual que `HTB_TOKEN`; `age -d -i -` por stdin) y publica; si falla algo, falla cerrado y queda "Próximamente". Requiere `age` en el runner (el workflow lo instala). La clave privada nunca va al repo (`*.key`, `age-key*.txt` ignorados); `assert_no_token_in` también busca la línea `AGE-SECRET-KEY-` en `docs/`/`site/`. Sin `README.md`/`assets/` en claro dentro de la carpeta de una máquina activa.
+
+Si el repo pasa a privado se puede subir el README directamente: `build.py` oculta el contenido hasta que la máquina esté retirada. (`wip/` también está ignorada por git y por `build.py`.)
 
 ## Normas de contenido
 

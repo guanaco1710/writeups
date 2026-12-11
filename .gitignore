@@ -22,3 +22,8 @@ site/
 
 # Write-ups de máquinas activas: el texto real no se sube hasta que se retire la máquina
 wip/
+
+# Claves privadas de age: nunca al repo
+*.key
+age-key*.txt
+keys.txt
