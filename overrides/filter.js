@@ -171,7 +171,11 @@
       Array.prototype.forEach.call(els, function (el) {
         var ms = Date.parse(el.dataset.until) - now;
         if (isNaN(ms)) return;
-        if (ms <= 0) { el.textContent = el.dataset.approx ? "Próximamente" : "Disponible en breve"; return; }
+        if (ms <= 0) {
+          el.textContent = el.dataset.approx ? "Próximamente" : "Publicándose…";
+          if (!window.__wuReload) { window.__wuReload = setTimeout(function () { location.reload(); }, 5 * 60 * 1000); }
+          return;
+        }
         var s = Math.floor(ms / 1000);
         var d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600),
             m = Math.floor(s % 3600 / 60), sec = s % 60;

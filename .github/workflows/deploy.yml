@@ -8,6 +8,9 @@ on:
     # Una vez al día (21:00 UTC; HTB retira los sábados a las 19:00 UTC): build.py consulta la API
     # de HTB y publica los write-ups cuyas máquinas ya estén retiradas.
     - cron: "0 21 * * *"
+    # HTB retira los sábados a las 19:00 UTC: de 19:00 a 22:59 se comprueba cada 15 min para publicar
+    # el write-up casi al momento (GitHub puede retrasar los cron unos minutos).
+    - cron: "*/15 19-22 * * 6"
 
 permissions:
   contents: read
