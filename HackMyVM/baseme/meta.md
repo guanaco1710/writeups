@@ -1,5 +1,5 @@
 ---
-title: NombreExactoDeLaMaquina
+title: BaseMe
 platform: HackMyVM
 os: Linux
 difficulty: Easy
