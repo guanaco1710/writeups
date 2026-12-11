@@ -8,6 +8,7 @@ Uso:
 Qué hace:
   1. Busca todos los README.md con front matter (title + platform).
   2. Salta los que tengan `draft: true`.
+  2b. Carpetas con `meta.md` pero sin `README.md` (máquina sin write-up aún) se publican como "Próximamente".
   3. Copia cada write-up a ./docs (sin meta.md ni .odt) y limpia el HTML sobrante de pandoc.
      Si el front matter tiene `retire:` en el futuro (máquina activa de HTB), NO se publica el
      contenido: solo una página "Próximamente" con cuenta atrás. El workflow se relanza cada pocas
@@ -152,7 +153,11 @@ def as_list(value) -> list[str]:
 
 def find_writeups() -> list[dict]:
     found = []
-    for readme in sorted(ROOT.rglob("README.md")):
+    sources = list(ROOT.rglob("README.md"))
+    # Máquina aún sin write-up en el repo: basta un meta.md (solo front matter) junto al .odt local.
+    sources += [m for m in ROOT.rglob("meta.md") if not (m.parent / "README.md").exists()]
+    for readme in sorted(sources):
+        meta_only = readme.name == "meta.md"
         rel = readme.relative_to(ROOT)
         if len(rel.parts) < 2 or any(p in SKIP_DIRS or p.startswith(".") for p in rel.parts[:-1]):
             continue
@@ -165,7 +170,13 @@ def find_writeups() -> list[dict]:
             continue
         retire = parse_retire(meta.get("retire"))
         approx = False
-        if retire is not None:  # fecha manual: manda sobre la API
+        if meta_only:  # sin contenido que publicar: siempre "Próximamente"
+            locked = True
+            if retire is None and str(meta["platform"]).lower() == "hackthebox":
+                rank = htb_active_rank(str(meta["title"]))
+                if rank:
+                    retire, approx = estimate_retire(rank), True
+        elif retire is not None:  # fecha manual: manda sobre la API
             locked = retire > datetime.now(timezone.utc)
         elif str(meta["platform"]).lower() == "hackthebox":
             locked = not htb_retired(str(meta["title"]))
@@ -189,7 +200,7 @@ def find_writeups() -> list[dict]:
                 "date": str(meta.get("date", "")),
                 "tags": [] if locked else as_list(meta.get("tags")),
                 "cves": [] if locked else [c.upper() for c in as_list(meta.get("cves"))],
-                "text": text,
+                "text": "" if meta_only else text,
             }
         )
     return found

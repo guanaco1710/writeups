@@ -31,7 +31,7 @@ Si el front matter lleva `retire: 2026-12-20T19:00:00Z` (ISO; solo fecha = fin d
 
 ### Máquinas activas mientras el repo sea público
 
-El contenido real de una máquina activa va en `wip/<Máquina>/` (ignorada por git y por `build.py`). En `HackTheBox/<Máquina>/README.md` solo se sube un stub con el front matter (sin cuerpo ni `assets/`). Al retirarse, se mueve el contenido de `wip/` a `HackTheBox/<Máquina>/` y se hace push. Si el repo pasa a privado, se puede subir directamente: `build.py` ya oculta el contenido hasta que la máquina esté retirada.
+Para una máquina activa se sube solo `HackTheBox/<Máquina>/meta.md` (front matter, sin cuerpo; `tags`/`cves` se ocultan igualmente en la web). El `.odt` queda ignorado y no se ejecuta `scriptpandoc.sh` hasta que se retire. Una carpeta con `meta.md` y sin `README.md` se publica siempre como "Próximamente". Al retirarse: ejecutar `scriptpandoc.sh` (crea `README.md` y `assets/`), commit y push. Si el repo pasa a privado se puede subir el README directamente: `build.py` oculta el contenido hasta que la máquina esté retirada. (`wip/` también está ignorada por git y por `build.py`, por si se quiere trabajar fuera del árbol.)
 
 ## Normas de contenido
 
